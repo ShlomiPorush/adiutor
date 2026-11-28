@@ -202,14 +202,14 @@ check_drain() {
   container_healthy || fail_stack "the health check fails before the drain"
   stack exec -T -d adiutor sh -c "$hook" || fail_stack "the pre-stop hook did not start"
   for i in $(seq 1 20); do
-    container_healthy || break
-    [ "$i" -lt 20 ] || fail_stack "the health check still passes 10 seconds after the pre-stop hook started"
+    stack exec -T adiutor test -e /tmp/drain && break
+    [ "$i" -lt 20 ] || fail_stack "the pre-stop hook made no drain marker within 10 seconds"
     sleep 0.5
   done
-  stack exec -T adiutor node -e \
-    'fetch("http://127.0.0.1:8080/healthz").then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))' ||
-    fail_stack "the server stopped answering while it drains"
-  stack exec -T adiutor rm -f /tmp/drain || fail_stack "cannot remove the drain marker"
+  stack exec -T adiutor sh -c 'if node dist/server/healthcheck.js; then exit 1; fi &&
+    node -e "fetch(\"http://127.0.0.1:8080/healthz\").then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"' ||
+    fail_stack "while it drains, the health check must fail and /healthz must still answer"
+  stack exec -T adiutor rm /tmp/drain || fail_stack "cannot remove the drain marker"
   container_healthy || fail_stack "the health check still fails after the drain marker is gone"
   echo "    the pre-stop hook fails the health check while the server still answers; passes again without the marker"
 }

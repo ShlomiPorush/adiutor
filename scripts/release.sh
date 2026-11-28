@@ -386,9 +386,9 @@ build_checked_image() {
       die "the image just built ($digest) lacks ${label%%=*}=${label#*=}, so $ref was not created. Run the release again."
   done
   docker pull --quiet "$REGISTRY/$IMAGE@$digest" >/dev/null ||
-    die "pulling the image just built ($digest) failed, so $ref was not created. Run the release again."
+    die "pulling the image just built ($digest) failed, so $ref was not created. Start a new Release run on main (not a re-run) to finish $TAG."
   gap="$(check_image_contract "$REGISTRY/$IMAGE@$digest")" ||
-    die "the image just built ($digest) does not hold the rollout contract: $gap. So $ref was not created."
+    die "the image just built ($digest) does not hold the rollout contract: $gap. So $ref was not created. A new Release run on main builds $TAG again."
   docker buildx imagetools create --tag "$ref" "$REGISTRY/$IMAGE@$digest" ||
     die "creating $ref failed. Run the release again to finish $TAG."
 }

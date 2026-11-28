@@ -111,11 +111,14 @@ curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Forwarded-Host: forged.example' -
 2. In the deploy directory:
 
    ```bash
-   docker compose pull
-   docker compose up -d
+   docker compose config --environment | grep -qE '^DOMAIN=[^[:space:]]+$' &&
+     docker compose pull &&
+     docker compose up -d
    docker compose ps          # adiutor: running (healthy) after up to 30 seconds
    docker compose logs adiutor  # Adiutor <version> listening, with the port
    ```
+
+   The first line stops when `DOMAIN` is empty: Compose itself does not refuse it, and Traefik would get no host name to route.
 
    The migrations run before that line, which is the only one the server logs at start; there is no line of their own. A failed migration logs `Database migration failed` and the server exits instead of listening.
 
@@ -333,7 +336,7 @@ A host can update Adiutor with a zero-downtime rollout with [docker rollout](htt
 
   Read them with `docker image inspect --format '{{json .Config.Labels}}' ghcr.io/shlomiporush/adiutor:X.Y.Z`.
 
-docker rollout itself reads neither label. Whatever starts the rollout, a deployment tool or you, compares them first: the same `adiutor.compose-sha256` on the running image and the new one, and a running version that is not older than the new image's `adiutor.rollout-from`. When either does not hold, or the running image has no labels, use "Update by hand" below. Never run docker rollout for Adiutor without that check: a release with a migration would migrate the database while the old container still serves.
+docker rollout itself reads neither label. Whatever starts the rollout, a deployment tool or you, compares them first: the same `adiutor.compose-sha256` on the running image and the new one, and a running version that is not older than the new image's `adiutor.rollout-from`. When either does not hold, or the running image has no labels, use "Update by hand" below. Never run docker rollout for Adiutor without that check: a release with a migration would migrate the database while the old container still serves. Check `DOMAIN` too, with the first line of "Update by hand": Compose does not refuse an empty one, and the rollout would replace a reachable container with one Traefik routes no host name to.
 
 **How `rollout-from` is chosen.** It is the earliest release that contains the newest change to `drizzle/` (the migrations) or to `docker/rollout.txt`. So a release that adds a migration, or edits that file, runs beside no older release and is updated by hand: the new container migrates the database at start, while the old one still runs on it. A release without either runs beside every release since the last one that had them. `docker/rollout.txt` takes one dated line in a change that cannot run beside the previous release for another reason, for example a library upgrade that changes stored data, a changed meaning of stored values, or a changed lock between processes. The first release with labels is its own `rollout-from`, and it is updated by hand anyway: the releases before it carry no labels.
 
@@ -362,14 +365,14 @@ A release that cannot roll out (its labels do not allow it, or the running image
 
 ```bash
 NEW=X.Y.Z
-docker pull "ghcr.io/shlomiporush/adiutor:$NEW" &&
+env -u VERSION docker compose config --environment | grep -qE '^DOMAIN=[^[:space:]]+$' &&
+  docker pull "ghcr.io/shlomiporush/adiutor:$NEW" &&
   sed -i "s/^VERSION=.*/VERSION=$NEW/" .env &&
   grep -qx "VERSION=$NEW" .env &&
-  env -u VERSION docker compose config | grep -qE '^ +traefik\.http\.routers\.adiutor\.rule: Host\(`[^` ]+`\)$' &&
   env -u VERSION docker compose stop adiutor &&
   env -u VERSION docker compose up -d --wait --wait-timeout 300 adiutor
 ```
 
-Each step runs only after the one before it worked: the old container stops only once the new image is on the host, `.env` names it, and the router rule Compose reads has a host name (Compose itself does not refuse an empty `DOMAIN`). `env -u VERSION` keeps a `VERSION` exported in your shell from overriding `.env`. The project name stays `adiutor`, so Compose replaces the old container, also one made from an older copy of the file.
+Each step runs only after the one before it worked: nothing changes while `DOMAIN` is empty (Compose itself does not refuse it; the first line reads the value Compose uses, from `.env` or your shell, and prints nothing), and the old container stops only once the new image is on the host and `.env` names it. `env -u VERSION` keeps a `VERSION` exported in your shell from overriding `.env`. The project name stays `adiutor`, so Compose replaces the old container, also one made from an older copy of the file.
 
 To go back to an earlier release: when the newer release's `adiutor.rollout-from` is not newer than the earlier version, both use the same database, so run the commands above with the earlier version. Otherwise a migration came in between: stop the service first (`env -u VERSION docker compose stop adiutor`), restore the backup taken before the newer release, then run the commands above with the earlier version, and follow "Recovery and after any restore" (section 8). Never start an earlier release on a database a newer one migrated.
