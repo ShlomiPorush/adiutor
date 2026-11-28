@@ -18,6 +18,10 @@ TEST_POSTGRES_DATA="/var/lib/postgresql/data"
 TEST_POSTGRES_MAJOR=16
 export TEST_POSTGRES_IMAGE TEST_POSTGRES_DATA TEST_POSTGRES_MAJOR
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/adiutor"
+# What every Adiutor image carries for a zero-downtime rollout (docs/deployment.md, section 12), as
+# docker/adiutor.Dockerfile sets it. The hook's sleep outlasts the health check's interval times its retries.
+DRAIN_HOOK="touch /tmp/drain && sleep 45"
+DRAIN_HEALTHCHECK='["CMD","node","dist/server/healthcheck.js"] 10s 3'
 
 die() {
   echo "error: $*" >&2
@@ -69,6 +73,27 @@ build_image() {
   info "Building adiutor:$tag"
   docker build -f "$REPO_ROOT/docker/adiutor.Dockerfile" --build-arg "VERSION=$version" -t "adiutor:$tag" "$REPO_ROOT" ||
     die "building adiutor:$tag failed"
+}
+
+check_image_contract() {
+  local hook health
+  local health_format='{{if .Config.Healthcheck}}{{json .Config.Healthcheck.Test}} {{.Config.Healthcheck.Interval}} {{.Config.Healthcheck.Retries}}{{end}}'
+  if ! hook="$(docker image inspect --format '{{index .Config.Labels "docker-rollout.pre-stop-hook"}}' "$1" 2>&1)"; then
+    echo "cannot inspect $1: $hook"
+    return 1
+  fi
+  if ! health="$(docker image inspect --format "$health_format" "$1" 2>&1)"; then
+    echo "cannot inspect $1: $health"
+    return 1
+  fi
+  if [ "$hook" != "$DRAIN_HOOK" ]; then
+    echo "its label docker-rollout.pre-stop-hook is '$hook', not '$DRAIN_HOOK'"
+    return 1
+  fi
+  if [ "$health" != "$DRAIN_HEALTHCHECK" ]; then
+    echo "its health check (test, interval, retries) is '$health', not '$DRAIN_HEALTHCHECK'"
+    return 1
+  fi
 }
 
 # Fails when any process of a running Compose service runs as UID 0.

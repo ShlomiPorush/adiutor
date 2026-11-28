@@ -8,6 +8,7 @@ import { AuthHolder } from "./auth/auth.ts"
 import { ConfigError, githubApiOrigin, loadConfig } from "./config.ts"
 import { createDatabase, migrationFailure } from "./db/client.ts"
 import { effectiveGitHub } from "./github/settings.ts"
+import { stopDraining } from "./health.ts"
 import { clientAddress } from "./http/auth.ts"
 import { createGitHubHandle } from "./http/github.ts"
 import { errorFacts, log } from "./log.ts"
@@ -37,6 +38,7 @@ try {
   throw error
 }
 for (const warning of config.warnings) log.warn(warning)
+await stopDraining()
 
 const database = createDatabase(config.databaseUrl)
 try {

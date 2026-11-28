@@ -13,8 +13,8 @@ COPY config config
 COPY src src
 RUN pnpm run build
 
-# The bundle needs no node_modules. Runs as node on a read-only root file system; nothing is written at
-# runtime, since every piece of state lives in PostgreSQL.
+# The bundle needs no node_modules. Runs as node on a read-only root file system; every piece of state lives in
+# PostgreSQL, and only the drain marker is written, to /tmp.
 FROM node:26.13.0-bookworm-slim
 ARG VERSION=dev
 ENV NODE_ENV=production \
@@ -28,5 +28,9 @@ COPY drizzle ./drizzle
 COPY skill/adiutor ./skill/adiutor
 USER node
 EXPOSE 8080
+# docker rollout runs this in the old container before it stops it: the health check then fails (src/server/health.ts),
+# so Traefik stops routing to it while it finishes its open requests. Three failed checks 10 s apart take about 36 s;
+# scripts/lib/common.sh (check_image_contract) holds these values together.
+LABEL docker-rollout.pre-stop-hook="touch /tmp/drain && sleep 45"
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 CMD ["node", "dist/server/healthcheck.js"]
 CMD ["node", "dist/server/index.js"]
