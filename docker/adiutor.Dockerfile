@@ -13,8 +13,8 @@ COPY config config
 COPY src src
 RUN pnpm run build
 
-# The bundle needs no node_modules. Runs as node on a read-only root file system; nothing is written at
-# runtime, since every piece of state lives in PostgreSQL.
+# The bundle needs no node_modules. Runs as node on a read-only root file system; every piece of state lives in
+# PostgreSQL, and only the drain marker is written, to /tmp.
 FROM node:26.13.0-bookworm-slim
 ARG VERSION=dev
 ENV NODE_ENV=production \

@@ -603,7 +603,7 @@ check "  with both labels" labelled 0.1.0 0.1.0
 sandbox
 release
 check "the version's tag names an image pulled by its digest and checked for the drain first" \
-  [ "$(grep -nE "^docker (pull --quiet|image inspect .*pre-stop-hook.*|image inspect .*Healthcheck.*|buildx imagetools create --tag ghcr.io/shlomiporush/adiutor:0.1.0) ghcr.io/shlomiporush/adiutor@sha256:" "$STATE/calls" | cut -d' ' -f2 | tr '\n' ' ')" = "pull image image buildx " ]
+  [ "$(grep -E "^docker (pull --quiet|image inspect .*pre-stop-hook.*|image inspect .*Healthcheck.*|buildx imagetools create --tag ghcr.io/shlomiporush/adiutor:0.1.0) ghcr.io/shlomiporush/adiutor@sha256:" "$STATE/calls" | cut -d' ' -f2 | tr '\n' ' ')" = "pull image image buildx " ]
 
 sandbox
 MOCK_NO_HOOK=1 release
