@@ -246,22 +246,10 @@ It runs Better Auth's own password reset: it prints the username and a new rando
 
 ## 9. Upgrade
 
-1. Read the release notes of the new version on the repository's Releases page.
+1. Read the release notes of the new version on the repository's Releases page. They say when `docker-compose.yml` changed.
 2. Back up the Adiutor database with your own tools. Migrations only move forward; the backup is the way back.
-3. Set `VERSION` in `.env` to the new version.
-4. Run the commands below.
-
-   ```bash
-   docker compose pull
-   docker compose up -d
-   docker compose ps   # healthy again
-   ```
-
-5. Check `/healthz` (step 4) and open the board.
-
-To go back to an earlier version, restore the backup from step 2, set the earlier `VERSION`, start it, and follow "Recovery and after any restore" (step 8).
-
-A host set up for a zero-downtime rollout (section 12) updates with the rollout instead, and a release that cannot roll out with "Update by hand" there.
+3. Update with a zero-downtime rollout when the release's labels allow it, and otherwise with "Update by hand" (both in section 12). "Update by hand" also says how to go back to an earlier version.
+4. Check `/healthz` (step 4) and open the board.
 
 ## 10. The agent access release (once)
 
@@ -338,9 +326,9 @@ A host can update Adiutor with a zero-downtime rollout with [docker rollout](htt
 ### What each release publishes
 
 - **Image tags:** `ghcr.io/shlomiporush/adiutor:X.Y.Z` for every release, and `latest`. The Release workflow creates `X.Y.Z` only after the release's checks passed and the image it just built carries the right labels. It never moves or rebuilds a version that exists; a run that stopped halfway is finished by the next run. The git tag `vX.Y.Z` marks the same commit. Make release tags only with the Release workflow: the next run would publish a tag pushed by hand without checking that commit first.
-- **Health check:** in the image (`node dist/server/healthcheck.js`, which calls `/healthz`, which reads the database).
+- **Health check and drain:** both in the image. The health check (`node dist/server/healthcheck.js`) calls `/healthz`, which reads the database, and fails while the file `/tmp/drain` exists. The label `docker-rollout.pre-stop-hook=touch /tmp/drain && sleep 45` is the drain: docker rollout runs it in the old container before it stops it, so the old container turns unhealthy, Traefik stops routing to it, and it finishes its open requests while the hook waits. Three failed checks 10 seconds apart take about 36 seconds, and Traefik needs about 2 more. The server removes `/tmp/drain` when it starts, so a restarted container serves again. The Release workflow checks the hook and the health check on the image it built before it creates `X.Y.Z`.
 - **Labels:**
-  - `adiutor.compose-sha256`: SHA-256 of `docker-compose.yml` in this repository at the release's tag. It changes only when the example file changes; your host's own file is never compared with it. A rollout needs the same value on the running image and the new one.
+  - `adiutor.compose-sha256`: SHA-256 of `docker-compose.yml` in this repository at the release's tag, the file your host copies. A rollout needs the same value on the running image and the new one; when it differs, the file changed: copy the new one and use "Update by hand".
   - `adiutor.rollout-from`: the oldest running release this release may run beside. A rollout needs the running release to be this version or newer.
 
   Read them with `docker image inspect --format '{{json .Config.Labels}}' ghcr.io/shlomiporush/adiutor:X.Y.Z`.
@@ -349,38 +337,11 @@ docker rollout itself reads neither label. Whatever starts the rollout, a deploy
 
 **How `rollout-from` is chosen.** It is the earliest release that contains the newest change to `drizzle/` (the migrations) or to `docker/rollout.txt`. So a release that adds a migration, or edits that file, runs beside no older release and is updated by hand: the new container migrates the database at start, while the old one still runs on it. A release without either runs beside every release since the last one that had them. `docker/rollout.txt` takes one dated line in a change that cannot run beside the previous release for another reason, for example a library upgrade that changes stored data, a changed meaning of stored values, or a changed lock between processes. The first release with labels is its own `rollout-from`, and it is updated by hand anyway: the releases before it carry no labels.
 
-### What your host's files need
+### The host's files
 
-The tracked `docker-compose.yml` is an example. It sets `container_name`, so it cannot run two containers at once. Your own file, next to its `.env`:
+The tracked `docker-compose.yml` is the host's file, ready for a rollout: copy it and `.env.example` from the release's tag and fill in `.env` (section 2). Nothing is added or removed. `.env` has exactly one `VERSION=X.Y.Z` line.
 
-- `name: adiutor` at the top.
-- The service `adiutor` with `image: ghcr.io/shlomiporush/adiutor:${VERSION}`, and `.env` with exactly one `VERSION=X.Y.Z` line beside the settings of section 2.
-- No `container_name`, no published port, no `network_mode: host`, no `build`, and one replica: the rollout runs a second copy itself.
-- Keep `stop_grace_period: 90s`, the read-only root file system with its `/tmp` tmpfs, and the security options of the example.
-- A sticky-session cookie on the Traefik service, so a browser gets the page and the files it names from the same container.
-- Draining: a pre-stop hook that makes the old container unhealthy, and a health check that fails while it drains. Traefik stops routing to an unhealthy container; the old one finishes its open requests, then stops. The sleep must be longer than the health check's interval times its retries, plus Traefik's reload delay of about 2 seconds.
-
-```yaml
-name: adiutor
-
-services:
-  adiutor:
-    image: ghcr.io/shlomiporush/adiutor:${VERSION}
-    stop_grace_period: 90s
-    labels:
-      - "traefik.http.services.adiutor.loadbalancer.sticky.cookie=true"
-      - "traefik.http.services.adiutor.loadbalancer.sticky.cookie.secure=true"
-      - "traefik.http.services.adiutor.loadbalancer.sticky.cookie.httpOnly=true"
-      - "docker-rollout.pre-stop-hook=touch /tmp/drain && sleep 45"
-    healthcheck:
-      test: ["CMD-SHELL", "test ! -f /tmp/drain && node dist/server/healthcheck.js"]
-      interval: 10s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
-```
-
-The rest of the service (Traefik's router labels, the network, `env_file`, the limits and the security options) stays as in the example. docker rollout reads the pre-stop hook from the running container, so draining starts with the rollout after the one that first created the container with that label.
+docker rollout reads the pre-stop hook from the running container, so the drain starts with the first rollout over a container that was created from an image with the hook. The first such release, 0.5.1, is updated by hand.
 
 ### During a rollout
 
@@ -397,17 +358,18 @@ If the new container stops right after it starts (a wrong setting, for example),
 
 ### Update by hand
 
-A release that cannot roll out (its labels do not allow it, or the running image has none) is updated with a short downtime. Back up the database first (section 9, step 2), then run, in the deploy directory, with the version to run:
+A release that cannot roll out (its labels do not allow it, or the running image has none) is updated with a short downtime. Back up the database first (section 9, step 2). When the release notes say `docker-compose.yml` changed, first replace your copy with the one at the release's tag. Then run, in the deploy directory, with the version to run:
 
 ```bash
 NEW=X.Y.Z
 docker pull "ghcr.io/shlomiporush/adiutor:$NEW" &&
   sed -i "s/^VERSION=.*/VERSION=$NEW/" .env &&
   grep -qx "VERSION=$NEW" .env &&
+  env -u VERSION docker compose config | grep -qE '^ +traefik\.http\.routers\.adiutor\.rule: Host\(`[^` ]+`\)$' &&
   env -u VERSION docker compose stop adiutor &&
   env -u VERSION docker compose up -d --wait --wait-timeout 300 adiutor
 ```
 
-Each step runs only after the one before it worked: the old container stops only once the new image is on the host and `.env` names it. `env -u VERSION` keeps a `VERSION` exported in your shell from overriding `.env`. Moving from the example file to your own rollout-ready file is done the same way: the project name stays `adiutor`, so Compose replaces the old container.
+Each step runs only after the one before it worked: the old container stops only once the new image is on the host, `.env` names it, and the router rule Compose reads has a host name (Compose itself does not refuse an empty `DOMAIN`). `env -u VERSION` keeps a `VERSION` exported in your shell from overriding `.env`. The project name stays `adiutor`, so Compose replaces the old container, also one made from an older copy of the file.
 
 To go back to an earlier release: when the newer release's `adiutor.rollout-from` is not newer than the earlier version, both use the same database, so run the commands above with the earlier version. Otherwise a migration came in between: stop the service first (`env -u VERSION docker compose stop adiutor`), restore the backup taken before the newer release, then run the commands above with the earlier version, and follow "Recovery and after any restore" (section 8). Never start an earlier release on a database a newer one migrated.

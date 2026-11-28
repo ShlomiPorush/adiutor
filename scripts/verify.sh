@@ -190,6 +190,30 @@ run_e2e() {
     npx --no-install playwright test --config config/playwright.config.ts
 }
 
+container_healthy() {
+  stack exec -T adiutor node dist/server/healthcheck.js
+}
+
+check_drain() {
+  local gap hook i
+  gap="$(check_image_contract "$1")" || fail_stack "$1 does not hold the rollout contract: $gap"
+  echo "    $1 has the pre-stop hook and the health check"
+  hook="$(docker image inspect --format '{{index .Config.Labels "docker-rollout.pre-stop-hook"}}' "$1")"
+  container_healthy || fail_stack "the health check fails before the drain"
+  stack exec -T -d adiutor sh -c "$hook" || fail_stack "the pre-stop hook did not start"
+  for i in $(seq 1 20); do
+    container_healthy || break
+    [ "$i" -lt 20 ] || fail_stack "the health check still passes 10 seconds after the pre-stop hook started"
+    sleep 0.5
+  done
+  stack exec -T adiutor node -e \
+    'fetch("http://127.0.0.1:8080/healthz").then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))' ||
+    fail_stack "the server stopped answering while it drains"
+  stack exec -T adiutor rm -f /tmp/drain || fail_stack "cannot remove the drain marker"
+  container_healthy || fail_stack "the health check still fails after the drain marker is gone"
+  echo "    the pre-stop hook fails the health check while the server still answers; passes again without the marker"
+}
+
 # The integration tests and the end-to-end stack share this server: it must be production's major version.
 check_postgres_major() {
   local version
@@ -230,6 +254,7 @@ run_integration() {
   check_hardening "$PROJECT"
   stack exec -T adiutor test -f dist/server/cli.js || fail_stack "the image has no recovery command (dist/server/cli.js)"
   echo "    recovery command present: dist/server/cli.js"
+  check_drain "adiutor:verify"
 
   if [ $E2E -eq 1 ]; then
     info "End-to-end: the web UI against the container (Playwright)"

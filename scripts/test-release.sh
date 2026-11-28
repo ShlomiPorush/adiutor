@@ -37,6 +37,21 @@ cat >"$WORK/bin/docker" <<'EOF'
 key() { printf '%s' "$1" | tr '/:' '__'; }
 echo "docker $*" >>"$STATE/calls"
 [ "$1" = info ] && exit 0
+if [ "$1" = pull ]; then
+  [ -n "${MOCK_PULL_FAIL:-}" ] && { echo "Error response from daemon: unauthorized" >&2; exit 1; }
+  [ -f "$STATE/images/$(key "$3")" ] || { echo "Error response from daemon: $3: not found" >&2; exit 1; }
+  touch "$STATE/images/$(key "$3").pulled"
+  exit 0
+fi
+if [ "$1 $2" = "image inspect" ]; then
+  [ -f "$STATE/images/$(key "$5").pulled" ] || { echo "Error: No such image: $5" >&2; exit 1; }
+  case "$4" in
+    *pre-stop-hook*) [ -n "${MOCK_NO_HOOK:-}" ] || echo "touch /tmp/drain && sleep 45" ;;
+    *Healthcheck*) [ -n "${MOCK_NO_HEALTHCHECK:-}" ] || echo '["CMD","node","dist/server/healthcheck.js"] 10s 3' ;;
+    *) echo "unexpected docker $*" >&2; exit 2 ;;
+  esac
+  exit 0
+fi
 [ "$1" = buildx ] || { echo "unexpected docker $*" >&2; exit 2; }
 shift
 if [ "$1" = inspect ]; then
@@ -476,6 +491,7 @@ image_from() { [ "$(image_rev "$1") $(image_rev latest)" = "$2 $2" ]; }
 # A published GitHub Release with no assets.
 published_bare() { is_published "$1" && [ -z "$(asset_names "$1")" ]; }
 not_called() { ! grep -qF -e "$1" "$STATE/calls"; }
+untagged() { [ ! -e "$STATE/images/ghcr.io_shlomiporush_adiutor_$1" ] && [ ! -e "$STATE/images/ghcr.io_shlomiporush_adiutor_latest" ]; }
 image_label() { sed -n "s/^$2=//p" "$STATE/images/ghcr.io_shlomiporush_adiutor_$1.labels" 2>/dev/null; }
 compose_sha() { git -C "$WORK/case/origin.git" show "$1:docker-compose.yml" | sha256sum | cut -d' ' -f1; }
 labelled() {
@@ -583,6 +599,33 @@ check "  without the version's tag" [ ! -e "$STATE/images/ghcr.io_shlomiporush_a
 release
 check "  the next run builds it again and finishes the version" complete 0.1.0
 check "  with both labels" labelled 0.1.0 0.1.0
+
+sandbox
+release
+check "the version's tag names an image pulled by its digest and checked for the drain first" \
+  [ "$(grep -nE "^docker (pull --quiet|image inspect .*pre-stop-hook.*|image inspect .*Healthcheck.*|buildx imagetools create --tag ghcr.io/shlomiporush/adiutor:0.1.0) ghcr.io/shlomiporush/adiutor@sha256:" "$STATE/calls" | cut -d' ' -f2 | tr '\n' ' ')" = "pull image image buildx " ]
+
+sandbox
+MOCK_NO_HOOK=1 release
+check "a built image without the pre-stop hook: the run stops" [ $? -ne 0 ]
+check "  and says why" said "does not hold the rollout contract: its label docker-rollout.pre-stop-hook is ''"
+check "  without the version's tag or :latest" untagged 0.1.0
+release
+check "  the next run builds it again and finishes the version" complete 0.1.0
+
+sandbox
+MOCK_NO_HEALTHCHECK=1 release
+check "a built image without the health check: the run stops" [ $? -ne 0 ]
+check "  and says why" said "its health check (test, interval, retries) is ''"
+check "  without the version's tag" [ ! -e "$STATE/images/ghcr.io_shlomiporush_adiutor_0.1.0" ]
+
+sandbox
+MOCK_PULL_FAIL=1 release
+check "the image just built cannot be pulled: the run stops" [ $? -ne 0 ]
+check "  and says why" said "pulling the image just built (sha256:[0-9a-f]*) failed"
+check "  without the version's tag" [ ! -e "$STATE/images/ghcr.io_shlomiporush_adiutor_0.1.0" ]
+release
+check "  the next run finishes the version" complete 0.1.0
 
 sandbox
 MOCK_FAIL_TAG=1 release

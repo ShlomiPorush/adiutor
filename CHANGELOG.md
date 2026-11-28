@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- **`docker-compose.yml` changed: copy it to the host with this release.** It is now the host's own file, ready for a zero-downtime rollout, with nothing to add or remove: no fixed container name, no health check of its own (the image's applies), the sticky-session cookie for Traefik, and plain `${VERSION}` and `${DOMAIN}`. Compose still refuses an empty `VERSION`, but no longer an empty `DOMAIN`; the update commands in `docs/deployment.md` check it before they stop the running container.
+- **The image holds the drain.** It carries the label `docker-rollout.pre-stop-hook`, its health check fails while the old container drains, and the server clears the drain at start. The host's file no longer adds either. The Release workflow checks both on the image it built before it creates the version's tag.
+- **This release is updated by hand**, with a short downtime: back up the database, copy the new `docker-compose.yml`, then follow `docs/deployment.md`, section 12, "Update by hand". The next releases can roll out when their labels allow it. Section 9, "Upgrade", now points there instead of keeping commands of its own.
+
 ## [0.5.0] - 2026-11-27
 
 ### Added

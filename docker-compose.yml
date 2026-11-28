@@ -1,9 +1,12 @@
-# Production deployment. Runs the image the release workflow publishes to GHCR; nothing is built here.
-# Behind Traefik on the external "traefik" network, so no port is published. Configure through .env
-# (copy .env.example); every variable is documented there.
+# Production deployment: the host's file. Copy it with .env.example (renamed to .env) into the deploy directory
+# and fill in .env; nothing else is added or removed. It runs the image the release workflow publishes to GHCR;
+# nothing is built here. Behind Traefik on the external "traefik" network, so no port is published.
 #
 # Adiutor keeps no files: all state is in the PostgreSQL database DATABASE_URL points at, which the
 # owner runs and backs up. This file runs only the application container.
+#
+# The image holds the health check and the drain for a zero-downtime rollout (docs/deployment.md, section 12).
+# The service has no fixed container name, so a rollout can start a second container beside the running one.
 #
 # Compose interpolation is limited to VERSION and DOMAIN. Everything the server reads comes through
 # env_file.
@@ -11,14 +14,13 @@ name: adiutor
 
 services:
   adiutor:
-    image: ghcr.io/shlomiporush/adiutor:${VERSION:?Set VERSION in .env to the release to run}
-    container_name: adiutor
+    image: ghcr.io/shlomiporush/adiutor:${VERSION}
     # On stop, the server finishes the audit row of every agent call still open before the database
-    # closes: a call gets its row by its 60-second deadline at the latest, and a write takes at most
-    # the 15-second statement timeout. Compose's default of 10 seconds would kill it first.
+    # closes: a call is recorded once its 60-second deadline passes, and each query takes at most the
+    # 15-second statement timeout. Compose's default of 10 seconds would kill it first.
     stop_grace_period: 90s
     # Runs as node (set in the image) with no capability and no way to gain privileges, on a
-    # read-only root file system.
+    # read-only root file system. /tmp holds the drain marker.
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -42,20 +44,18 @@ services:
       - "traefik.enable=true"
       - "traefik.docker.network=traefik"
       - "traefik.http.services.adiutor.loadbalancer.server.port=8080"
+      # Keeps a browser on one container while two run: each release's page names script and style
+      # files that only its own container has.
+      - "traefik.http.services.adiutor.loadbalancer.sticky.cookie=true"
+      - "traefik.http.services.adiutor.loadbalancer.sticky.cookie.secure=true"
+      - "traefik.http.services.adiutor.loadbalancer.sticky.cookie.httpOnly=true"
       - "traefik.http.routers.adiutor.entrypoints=https"
-      - "traefik.http.routers.adiutor.rule=Host(`${DOMAIN:?Set DOMAIN in .env}`)"
+      - "traefik.http.routers.adiutor.rule=Host(`${DOMAIN}`)"
       - "traefik.http.routers.adiutor.tls=true"
       - "traefik.http.routers.adiutor.service=adiutor"
       - "traefik.http.routers.adiutor.middlewares=default@file"
-    # Calls /healthz, which includes the database; the same check as the image's, written out here.
-    healthcheck:
-      test: ["CMD", "node", "dist/server/healthcheck.js"]
-      interval: 10s
-      timeout: 5s
-      start_period: 30s
-      retries: 3
 
 networks:
-  # Adapt to your reverse proxy and private network: docs/deployment.md, step 3.
+  # Another reverse proxy or private network: docs/deployment.md, step 3.
   traefik:
     external: true

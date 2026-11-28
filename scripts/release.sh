@@ -55,7 +55,8 @@ Usage: scripts/release.sh --target ghcr --bump <patch|minor|major> [--skip-verif
 Steps: preflight (clean main in sync with origin, release notes present, version unused), full
 scripts/verify.sh, version and changelog update, release commit and tag
 pushed together, the image built from the tag with the labels adiutor.compose-sha256 and
-adiutor.rollout-from (docs/deployment.md, section 12), pushed by digest and checked, then tagged with
+adiutor.rollout-from (docs/deployment.md, section 12), pushed by digest, checked for those labels, pulled and
+checked for the pre-stop hook and the health check (check_image_contract), then tagged with
 the version, then :latest, then the GitHub Release from the CHANGELOG section as a draft. Then, with
 --tray, the tray's installer and Velopack feed go on the draft through `vpk upload github`; the
 release is published only once every one of them is read back from GitHub and matches the local files. When the newest tag has no published GitHub Release, an
@@ -361,7 +362,7 @@ create_tag() {
 }
 
 build_checked_image() {
-  local src="$1" revision="$2" ref="$3" meta="$4" compose from digest config label
+  local src="$1" revision="$2" ref="$3" meta="$4" compose from digest config label gap
   require_earlier_image
   require_digest_builder
   compose="$(compose_sha256 "$TAG")" || exit 1
@@ -384,6 +385,10 @@ build_checked_image() {
     has_label "$config" "${label%%=*}" "${label#*=}" ||
       die "the image just built ($digest) lacks ${label%%=*}=${label#*=}, so $ref was not created. Run the release again."
   done
+  docker pull --quiet "$REGISTRY/$IMAGE@$digest" >/dev/null ||
+    die "pulling the image just built ($digest) failed, so $ref was not created. Run the release again."
+  gap="$(check_image_contract "$REGISTRY/$IMAGE@$digest")" ||
+    die "the image just built ($digest) does not hold the rollout contract: $gap. So $ref was not created."
   docker buildx imagetools create --tag "$ref" "$REGISTRY/$IMAGE@$digest" ||
     die "creating $ref failed. Run the release again to finish $TAG."
 }
