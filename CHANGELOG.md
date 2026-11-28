@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-11-28
+
 ### Changed
 
 - **`docker-compose.yml` changed: copy it to the host with this release.** It is now the host's own file, ready for a zero-downtime rollout, with nothing to add or remove: no fixed container name, no health check of its own (the image's applies), the sticky-session cookie for Traefik, and plain `${VERSION}` and `${DOMAIN}`. Compose still refuses an empty `VERSION`, but no longer an empty `DOMAIN`; the update commands in `docs/deployment.md` check it before they stop the running container.
