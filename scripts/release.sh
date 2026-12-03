@@ -54,8 +54,8 @@ Usage: scripts/release.sh --target ghcr --bump <patch|minor|major> [--skip-verif
 
 Steps: preflight (clean main in sync with origin, release notes present, version unused), full
 scripts/verify.sh, version and changelog update, release commit and tag
-pushed together, the image built from the tag with the labels adiutor.compose-sha256 and
-adiutor.rollout-from (docs/deployment.md, section 12), pushed by digest, checked for those labels, pulled and
+pushed together, the image built from the tag with the label
+adiutor.rollout-from (docs/deployment.md, section 12), pushed by digest, checked for that label, pulled and
 checked for the pre-stop hook and the health check (check_image_contract), then tagged with
 the version, then :latest, then the GitHub Release from the CHANGELOG section as a draft. Then, with
 --tray, the tray's installer and Velopack feed go on the draft through `vpk upload github`; the
@@ -272,13 +272,6 @@ require_digest_builder() {
   fi
 }
 
-compose_sha256() {
-  local hash
-  hash="$(git_ show "$1:docker-compose.yml" | sha256sum | cut -d' ' -f1)" || die "cannot read docker-compose.yml at $1"
-  [[ "$hash" =~ ^[0-9a-f]{64}$ ]] || die "cannot hash docker-compose.yml at $1"
-  echo "$hash"
-}
-
 rollout_from() {
   local ref="$1" version="$2" change first=""
   change="$(git_ log -1 --format=%H "$ref" -- drizzle docker/rollout.txt)" || die "cannot read the history of $ref"
@@ -362,10 +355,9 @@ create_tag() {
 }
 
 build_checked_image() {
-  local src="$1" revision="$2" ref="$3" meta="$4" compose from digest config label gap
+  local src="$1" revision="$2" ref="$3" meta="$4" from digest config label gap
   require_earlier_image
   require_digest_builder
-  compose="$(compose_sha256 "$TAG")" || exit 1
   from="$(rollout_from "$TAG" "$VERSION")" || exit 1
   [[ "$from" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "cannot work out $LABEL_KEY.rollout-from for $TAG"
   info "Building $ref by digest ($LABEL_KEY.rollout-from=$from)"
@@ -374,14 +366,13 @@ build_checked_image() {
     --label "org.opencontainers.image.revision=$revision" \
     --label "org.opencontainers.image.source=$SOURCE_URL" \
     --label "org.opencontainers.image.version=$VERSION" \
-    --label "$LABEL_KEY.compose-sha256=$compose" \
     --label "$LABEL_KEY.rollout-from=$from" \
     --output "type=image,name=$REGISTRY/$IMAGE,push-by-digest=true,push=true" \
     --metadata-file "$meta" "$src" || die "building or pushing $ref failed. Run the release again to finish $TAG."
   digest="$(jq -r '."containerimage.digest" // empty' "$meta")" || die "cannot read the build's metadata"
   [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || die "the build of $ref gave no image digest"
   config="$(image_config "$REGISTRY/$IMAGE@$digest")" || exit 1
-  for label in "org.opencontainers.image.revision=$revision" "$LABEL_KEY.compose-sha256=$compose" "$LABEL_KEY.rollout-from=$from"; do
+  for label in "org.opencontainers.image.revision=$revision" "$LABEL_KEY.rollout-from=$from"; do
     has_label "$config" "${label%%=*}" "${label#*=}" ||
       die "the image just built ($digest) lacks ${label%%=*}=${label#*=}, so $ref was not created. Run the release again."
   done
@@ -734,11 +725,10 @@ main() {
       unreleased_notes | sed 's/^/    /'
       info "Would commit package.json and CHANGELOG.md, push them with $TAG, then publish:"
     fi
-    local commit compose from
+    local commit from
     commit="$(build_commit)"
-    compose="$(compose_sha256 "$commit")" || exit 1
     from="$(rollout_from "$commit" "$VERSION")" || exit 1
-    echo "    $(image_ref "$VERSION") and :latest, if missing built with $LABEL_KEY.compose-sha256=$compose $LABEL_KEY.rollout-from=$from"
+    echo "    $(image_ref "$VERSION") and :latest, if missing built with $LABEL_KEY.rollout-from=$from"
     write_output
     return 0
   fi

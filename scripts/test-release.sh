@@ -353,7 +353,6 @@ sandbox() {
   cp "$REPO/scripts/release.sh" "$seed/scripts/"
   cp "$REPO/scripts/lib/common.sh" "$seed/scripts/lib/"
   : >"$seed/docker/adiutor.Dockerfile"
-  printf 'name: adiutor\n' >"$seed/docker-compose.yml"
   printf 'create table t (id int);\n' >"$seed/drizzle/0000_initial.sql"
   printf 'The first release with rollout labels.\n' >"$seed/docker/rollout.txt"
   : >"$seed/tray/dotnet-tools.json"
@@ -493,11 +492,7 @@ published_bare() { is_published "$1" && [ -z "$(asset_names "$1")" ]; }
 not_called() { ! grep -qF -e "$1" "$STATE/calls"; }
 untagged() { [ ! -e "$STATE/images/ghcr.io_shlomiporush_adiutor_$1" ] && [ ! -e "$STATE/images/ghcr.io_shlomiporush_adiutor_latest" ]; }
 image_label() { sed -n "s/^$2=//p" "$STATE/images/ghcr.io_shlomiporush_adiutor_$1.labels" 2>/dev/null; }
-compose_sha() { git -C "$WORK/case/origin.git" show "$1:docker-compose.yml" | sha256sum | cut -d' ' -f1; }
-labelled() {
-  [ "$(image_label "$1" adiutor.compose-sha256)" = "$(compose_sha "v$1")" ] &&
-    [ "$(image_label "$1" adiutor.rollout-from)" = "$2" ]
-}
+labelled() { [ "$(image_label "$1" adiutor.rollout-from)" = "$2" ]; }
 change_on_main() {
   local dir
   dir="$(checkout)"
@@ -553,7 +548,7 @@ check ":latest is 0.1.1" [ "$(image_rev latest)" = "$(tag_rev v0.1.1)" ]
 
 sandbox
 release
-check "the first release carries the compose file's hash and rolls out beside no older release" labelled 0.1.0 0.1.0
+check "the first release rolls out beside no older release" labelled 0.1.0 0.1.0
 check "  built by digest, then tagged" \
   grep -qF -- "--output type=image,name=ghcr.io/shlomiporush/adiutor,push-by-digest=true,push=true" "$STATE/calls"
 check "  and the version's tag names the checked digest" grep -qE "imagetools create --tag ghcr.io/shlomiporush/adiutor:0.1.0 ghcr.io/shlomiporush/adiutor@sha256:[0-9a-f]{64}$" "$STATE/calls"
@@ -574,7 +569,6 @@ dir="$(checkout)"
 DIR="$dir" MOCK_DRIVER=docker run_in --target ghcr --bump patch --dry-run
 check "a dry run runs with any builder" [ $? -eq 0 ]
 check "  and prints rollout-from" said "adiutor.rollout-from=0.1.4"
-check "  and the compose file's hash" said "adiutor.compose-sha256=$(compose_sha main)"
 
 sandbox
 release
@@ -598,7 +592,7 @@ check "  and says which" said "lacks adiutor.rollout-from"
 check "  without the version's tag" [ ! -e "$STATE/images/ghcr.io_shlomiporush_adiutor_0.1.0" ]
 release
 check "  the next run builds it again and finishes the version" complete 0.1.0
-check "  with both labels" labelled 0.1.0 0.1.0
+check "  with its rollout-from label" labelled 0.1.0 0.1.0
 
 sandbox
 release

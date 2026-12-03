@@ -249,9 +249,9 @@ It runs Better Auth's own password reset: it prints the username and a new rando
 
 ## 9. Upgrade
 
-1. Read the release notes of the new version on the repository's Releases page. They say when `docker-compose.yml` changed.
+1. Read the release notes of the new version on the repository's Releases page. They say when `docker-compose.yml` changed; then replace your copy with the one at the release's tag before you update.
 2. Back up the Adiutor database with your own tools. Migrations only move forward; the backup is the way back.
-3. Update with a zero-downtime rollout when the release's labels allow it, and otherwise with "Update by hand" (both in section 12). "Update by hand" also says how to go back to an earlier version.
+3. Update with a zero-downtime rollout when the release's `adiutor.rollout-from` label allows it, and otherwise with "Update by hand" (both in section 12). "Update by hand" also says how to go back to an earlier version.
 4. Check `/healthz` (step 4) and open the board.
 
 ## 10. The agent access release (once)
@@ -324,19 +324,17 @@ Instead of Settings, `.env` may set `ADIUTOR_GITHUB_APP_ID`, `ADIUTOR_GITHUB_PRI
 
 ## 12. Zero-downtime rollout
 
-A host can update Adiutor with a zero-downtime rollout with [docker rollout](https://github.com/wowu/docker-rollout): it starts the new container beside the running one, waits until the new one is healthy, then drains and removes the old one. For seconds to minutes both containers serve the same database. Each release says, in two image labels, whether it may roll out over the release that runs. A release that may not is updated by hand, with a short downtime ("Update by hand", below).
+A host can update Adiutor with a zero-downtime rollout with [docker rollout](https://github.com/wowu/docker-rollout): it starts the new container beside the running one, waits until the new one is healthy, then drains and removes the old one. For seconds to minutes both containers serve the same database. Each release says, in an image label, whether it may roll out over the release that runs. A release that may not is updated by hand, with a short downtime ("Update by hand", below).
 
 ### What each release publishes
 
 - **Image tags:** `ghcr.io/shlomiporush/adiutor:X.Y.Z` for every release, and `latest`. The Release workflow creates `X.Y.Z` only after the release's checks passed and the image it just built carries the right labels. It never moves or rebuilds a version that exists; a run that stopped halfway is finished by the next run. The git tag `vX.Y.Z` marks the same commit. Make release tags only with the Release workflow: the next run would publish a tag pushed by hand without checking that commit first.
 - **Health check and drain:** both in the image. The health check (`node dist/server/healthcheck.js`) calls `/healthz`, which reads the database, and fails while the file `/tmp/drain` exists. The label `docker-rollout.pre-stop-hook=touch /tmp/drain && sleep 45` is the drain: docker rollout runs it in the old container before it stops it, so the old container turns unhealthy, Traefik stops routing to it, and it finishes its open requests while the hook waits. Three failed checks 10 seconds apart take about 36 seconds, and Traefik needs about 2 more. The server removes `/tmp/drain` when it starts, so a restarted container serves again. The Release workflow checks the hook and the health check on the image it built before it creates `X.Y.Z`.
-- **Labels:**
-  - `adiutor.compose-sha256`: SHA-256 of `docker-compose.yml` in this repository at the release's tag, the file your host copies. A rollout needs the same value on the running image and the new one; when it differs, the file changed: copy the new one and use "Update by hand".
-  - `adiutor.rollout-from`: the oldest running release this release may run beside. A rollout needs the running release to be this version or newer.
+- **Label:** `adiutor.rollout-from`, the oldest running release this release may run beside. A rollout needs the running release to be this version or newer.
 
-  Read them with `docker image inspect --format '{{json .Config.Labels}}' ghcr.io/shlomiporush/adiutor:X.Y.Z`.
+  Read it with `docker image inspect --format '{{json .Config.Labels}}' ghcr.io/shlomiporush/adiutor:X.Y.Z`.
 
-docker rollout itself reads neither label. Whatever starts the rollout, a deployment tool or you, compares them first: the same `adiutor.compose-sha256` on the running image and the new one, and a running version that is not older than the new image's `adiutor.rollout-from`. When either does not hold, or the running image has no labels, use "Update by hand" below. Never run docker rollout for Adiutor without that check: a release with a migration would migrate the database while the old container still serves. Check `DOMAIN` too, with the first line of "Update by hand": Compose does not refuse an empty one, and the rollout would replace a reachable container with one Traefik routes no host name to.
+docker rollout itself does not read this label. Whatever starts the rollout, a deployment tool or you, checks it first: the running version must not be older than the new image's `adiutor.rollout-from`. When it is older, or the running image has no such label, use "Update by hand" below. Never run docker rollout for Adiutor without that check: a release with a migration would migrate the database while the old container still serves. Check `DOMAIN` too, with the first line of "Update by hand": Compose does not refuse an empty one, and the rollout would replace a reachable container with one Traefik routes no host name to.
 
 **How `rollout-from` is chosen.** It is the earliest release that contains the newest change to `drizzle/` (the migrations) or to `docker/rollout.txt`. So a release that adds a migration, or edits that file, runs beside no older release and is updated by hand: the new container migrates the database at start, while the old one still runs on it. A release without either runs beside every release since the last one that had them. `docker/rollout.txt` takes one dated line in a change that cannot run beside the previous release for another reason, for example a library upgrade that changes stored data, a changed meaning of stored values, or a changed lock between processes. The first release with labels is its own `rollout-from`, and it is updated by hand anyway: the releases before it carry no labels.
 
@@ -357,11 +355,11 @@ While both containers run:
 - When the overlap meets a GitHub pull (each hour, or the new container's first one), both containers may read GitHub. A pull that read earlier can be written last; its counts stay until the next pull.
 - A release that changes what agents may do can answer an agent `policy_changed` more than once; the agent reads the endpoints again each time.
 
-If the new container stops right after it starts (a wrong setting, for example), docker rollout 0.14 can remove the old container too ([wowu/docker-rollout#75](https://github.com/wowu/docker-rollout/issues/75)). Read the new container's log, fix the cause, and start the version that ran before with the commands of "Update by hand", below. It needs no restore: a release its labels let roll out uses the same database as the one before it.
+If the new container stops right after it starts (a wrong setting, for example), docker rollout 0.14 can remove the old container too ([wowu/docker-rollout#75](https://github.com/wowu/docker-rollout/issues/75)). Read the new container's log, fix the cause, and start the version that ran before with the commands of "Update by hand", below. It needs no restore: a release its label lets roll out uses the same database as the one before it.
 
 ### Update by hand
 
-A release that cannot roll out (its labels do not allow it, or the running image has none) is updated with a short downtime. Back up the database first (section 9, step 2). When the release notes say `docker-compose.yml` changed, first replace your copy with the one at the release's tag. Then run, in the deploy directory, with the version to run:
+A release that cannot roll out (its `adiutor.rollout-from` does not allow it, or the running image has no such label) is updated with a short downtime. Back up the database first (section 9, step 2). When the release notes say `docker-compose.yml` changed, first replace your copy with the one at the release's tag. Then run, in the deploy directory, with the version to run:
 
 ```bash
 NEW=X.Y.Z
