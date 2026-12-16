@@ -95,6 +95,7 @@ export const REFUSALS = {
   },
   connectionEnded: { error: "connection_ended", message: "This connection has ended. Connect again." },
   tooLarge: { error: "too_large", message: "The request body is too large." },
+  postOnly: { error: "method_not_allowed", message: "The MCP server takes only POST." },
 } as const
 
 /**

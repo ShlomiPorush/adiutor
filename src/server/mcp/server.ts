@@ -341,6 +341,7 @@ function agentMcpRoutes(app: Hono<Env>, deps: AuthDeps & { version: string }, ag
     await next()
   })
   mcp.all("/", async (c) => {
+    if (c.req.method !== "POST") return c.json(REFUSALS.postOnly, 405, { Allow: "POST" })
     const found = c.get("agentToken")
     const { connection, areas } = found.check
     const by: By = { actor: { kind: "agent", label: agentLabel(c, connection.name) }, source: "mcp" }
@@ -355,7 +356,6 @@ function agentMcpRoutes(app: Hono<Env>, deps: AuthDeps & { version: string }, ag
       maxRequestBodySize: agents.limits.bodyBytes.default,
     })
     await server.connect(transport)
-    // People's credentials removed; the SDK reads the body under its own cap (maxRequestBodySize).
     return transport.handleRequest(withoutPeoplesCredentials(c.req.raw), {
       authInfo: {
         token: found.token,
