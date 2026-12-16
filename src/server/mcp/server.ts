@@ -341,6 +341,7 @@ function agentMcpRoutes(app: Hono<Env>, deps: AuthDeps & { version: string }, ag
     await next()
   })
   mcp.all("/", async (c) => {
+    if (c.req.method !== "POST") return c.json(REFUSALS.postOnly, 405, { Allow: "POST" })
     const found = c.get("agentToken")
     const { connection, areas } = found.check
     const by: By = { actor: { kind: "agent", label: agentLabel(c, connection.name) }, source: "mcp" }
