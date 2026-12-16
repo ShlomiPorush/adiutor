@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-16
+
 ### Changed
 
 - **Images no longer carry the label `adiutor.compose-sha256`.** Whether a release may roll out over the running one is now given by `adiutor.rollout-from` alone. When the release notes say `docker-compose.yml` changed, copy it to the host before the update (`docs/deployment.md`, section 9).
