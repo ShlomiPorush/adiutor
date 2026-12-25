@@ -4,9 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-16
+
 ### Changed
 
 - **Images no longer carry the label `adiutor.compose-sha256`.** Whether a release may roll out over the running one is now given by `adiutor.rollout-from` alone. When the release notes say `docker-compose.yml` changed, copy it to the host before the update (`docs/deployment.md`, section 9).
+
+### Fixed
+
+- **An agent connected over MCP no longer holds up an update.** Some agents keep a connection open to wait for messages that Adiutor never sends. A stopping Adiutor waited for it until Docker killed it after 90 seconds, before it finished its own shutdown. Adiutor now refuses that connection, as the MCP standard allows; the agent's tools work as before. The update that installs this version can still wait, because the server it replaces is the earlier version.
 
 ## [0.5.1] - 2026-11-28
 

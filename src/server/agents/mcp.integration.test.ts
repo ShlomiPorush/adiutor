@@ -207,6 +207,30 @@ describe("the token on /mcp", () => {
   })
 })
 
+describe("the methods of /mcp", () => {
+  it("takes POST alone: a GET or DELETE is refused after the token check, so no stream stays open", async () => {
+    const { token } = await connectMcp(["read"])
+    const stop = new AbortController()
+    const send = (method: string, headers: Record<string, string> = {}) =>
+      fetch(`${h.issuer}/mcp`, { method, headers: { accept: "text/event-stream", ...headers }, signal: stop.signal })
+    try {
+      for (const method of ["GET", "DELETE"]) {
+        const refused = await send(method, { authorization: `Bearer ${token}` })
+        expect([refused.status, refused.headers.get("allow")], method).toEqual([405, "POST"])
+        expect(await refused.json()).toEqual({ error: "method_not_allowed", message: expect.any(String) })
+      }
+      const anonymous = await send("GET")
+      expect(anonymous.status).toBe(401)
+      expect(anonymous.headers.get("www-authenticate")).toBe(`Bearer resource_metadata="${METADATA()}"`)
+    } finally {
+      stop.abort()
+    }
+    const listed = await post({ authorization: `Bearer ${token}` }, { jsonrpc: "2.0", id: 1, method: "tools/list" })
+    expect(listed.status).toBe(200)
+    expect(listed.json).toMatchObject({ result: { tools: expect.any(Array) } })
+  })
+})
+
 describe("tools by area", () => {
   it("lists only the tools of the areas granted, and get_access", async () => {
     const expected = (area: string) =>
