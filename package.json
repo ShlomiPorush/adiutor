@@ -36,7 +36,7 @@
     "@tanstack/react-query": "5.108.8",
     "better-auth": "1.7.30",
     "drizzle-orm": "0.45.4",
-    "hono": "4.13.18",
+    "hono": "4.13.26",
     "lucide-react": "1.94.0",
     "oidc-provider": "9.14.0",
     "postgres": "4.3.0",
