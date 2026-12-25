@@ -364,8 +364,7 @@ export type WaitingProposal = {
 }
 
 export type WaitingEntry =
-  | { kind: "item"; at: string; item: ItemSummary }
-  | { kind: "stage_proposal"; at: string; proposal: WaitingProposal }
+  { kind: "item"; at: string; item: ItemSummary } | { kind: "stage_proposal"; at: string; proposal: WaitingProposal }
 
 export type AgentUpdate =
   | {

@@ -26,14 +26,14 @@ type HookContext = { path?: string; request?: Request; context?: { session?: unk
  * tracked per call: by its request, or for a server call by its per-call auth context.
  *
  * The release in hooks.after is the path for an APIError thrown after `begin` and before the database after hook. In
- * Better Auth 1.7.19 with Adiutor's configuration none can be thrown there:
+ * Better Auth 1.7.30 with Adiutor's configuration none can be thrown there:
  * - password change (`api/routes/update-user.mjs:173-180`): after `updateAccount` only `createSession` follows in the
  *   transaction, and its APIError (`:178`) needs a `session.create.before` hook that returns false
  *   (`db/with-hooks.mjs:18`); Adiutor's never does;
  * - the recovery command's reset (`utils/password.mjs:32-45`): `updatePassword` is the transaction's last step, and
- *   `onPasswordReset` (`api/routes/password.mjs:164`) is not set;
- * - turning two-factor off, also the first step of a new authenticator (`plugins/two-factor/index.mjs:275`): the
- *   update runs outside a transaction, so its after hook runs at once (`@better-auth/core` `context/transaction.mjs:139`).
+ *   `onPasswordReset` (`api/routes/password.mjs:170`) is not set;
+ * - turning two-factor off, also the first step of a new authenticator (`plugins/two-factor/index.mjs:266`): the
+ *   update runs outside a transaction, so its after hook runs at once (`@better-auth/core` `context/transaction.mjs:161`).
  * The release there stays as the documented after hook for such a path in a later version; `identity.test.ts` covers
  * it directly.
  */

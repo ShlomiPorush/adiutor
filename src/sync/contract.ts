@@ -8,14 +8,7 @@
 export const CONTRACT_VERSION = 2
 
 export type Command =
-  | "status"
-  | "connect"
-  | "disconnect"
-  | "t3-connect"
-  | "t3-disconnect"
-  | "run"
-  | "checkin"
-  | "hold-run"
+  "status" | "connect" | "disconnect" | "t3-connect" | "t3-disconnect" | "run" | "checkin" | "hold-run"
 
 /**
  * What a part of a run came to. A run has one part, T3; a check-in still reports a security part for each finished

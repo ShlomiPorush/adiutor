@@ -46,9 +46,7 @@ export type FamilyRead =
   | { coverage: "not_enabled" | "no_access"; asOf: Date }
   | { coverage: "error"; code: string }
 export type IssuesRead =
-  | { kind: "count"; count: number; asOf: Date }
-  | { kind: "cleared"; asOf: Date }
-  | { kind: "error"; code: string }
+  { kind: "count"; count: number; asOf: Date } | { kind: "cleared"; asOf: Date } | { kind: "error"; code: string }
 
 /**
  * An allowed installation as this pull found it. `usable` is read; `too_broad`, `suspended`, `uninstalled` and

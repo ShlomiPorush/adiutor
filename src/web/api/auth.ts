@@ -26,14 +26,7 @@ export const authClient = createAuthClient({
 
 /** What an /api/auth answer that failed means for the form that sent it. */
 export type AuthFailure =
-  | "network"
-  | "wrong_password"
-  | "wrong_code"
-  | "code_expired"
-  | "account_locked"
-  | "rate_limited"
-  | "server"
-  | "other"
+  "network" | "wrong_password" | "wrong_code" | "code_expired" | "account_locked" | "rate_limited" | "server" | "other"
 
 export type AuthError = { status?: number; code?: string; message?: string } | null | undefined
 
@@ -59,12 +52,7 @@ export function authFailure(error: AuthError, step: "password" | "code"): AuthFa
 export const passkeysSupported = () => typeof window !== "undefined" && typeof window.PublicKeyCredential === "function"
 
 export type PasskeyFailure =
-  | AuthFailure
-  | "passkey_cancelled"
-  | "passkey_registered"
-  | "passkey_address"
-  | "passkey_unsuitable"
-  | "passkey_failed"
+  AuthFailure | "passkey_cancelled" | "passkey_registered" | "passkey_address" | "passkey_unsuitable" | "passkey_failed"
 
 /**
  * A passkey ceremony that failed in the browser: the plugin's client answers 400 with SimpleWebAuthn's code

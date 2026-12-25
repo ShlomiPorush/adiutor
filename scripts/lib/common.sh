@@ -6,7 +6,7 @@ export REPO_ROOT
 
 TOOLCHAIN_IMAGE="adiutor-toolchain:local"
 # Browsers for the end-to-end tests; the tag must match @playwright/test in package.json.
-PLAYWRIGHT_IMAGE="mcr.microsoft.com/playwright:v1.65.0-noble"
+PLAYWRIGHT_IMAGE="mcr.microsoft.com/playwright:v1.66.0-noble"
 export PLAYWRIGHT_IMAGE
 # The oldest Node the agent skill's adiutor.mjs supports: its contract tests also run there.
 SKILL_NODE_IMAGE="node:20.20.2-bookworm-slim"
