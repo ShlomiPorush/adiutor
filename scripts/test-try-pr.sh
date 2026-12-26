@@ -185,5 +185,23 @@ check "status of a stack started by an older try-pr.sh shows where it runs" grep
 check "status of a stack started by an older try-pr.sh says to restore and run again" \
   grep -qF "older try-pr.sh; to serve it on $public_url" <<<"$out"
 
+restore_removes_only_its_own_worktree() {
+  local folder="$1" repo="$WORK/repo-$1" other="$WORK/other-worktree-$1" registered
+  git init -q "$repo" || return 1
+  git -C "$repo" -c user.name=test -c user.email=test@example.invalid commit -q --allow-empty -m base || return 1
+  git -C "$repo" worktree add -q --detach "$other" || return 1
+  git -C "$repo" worktree add -q --detach "$WORKTREE" || return 1
+  rm -rf "$other"
+  [ "$folder" = present ] || rm -rf "$WORKTREE"
+  docker() { :; }
+  (REPO_ROOT="$repo" restore) >/dev/null || return 1
+  registered="$(git -C "$repo" worktree list --porcelain)"
+  [ ! -e "$WORKTREE" ] && lacks "worktree $WORKTREE" "$registered" && holds "worktree $other" "$registered"
+}
+check "restore removes its worktree and keeps the registration of another whose folder is missing" \
+  restore_removes_only_its_own_worktree present
+check "restore does the same when its worktree's folder is already gone" \
+  restore_removes_only_its_own_worktree deleted
+
 echo "try-pr.sh tests: $PASSED passed, $FAILED failed"
 [ "$FAILED" -eq 0 ]
