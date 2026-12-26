@@ -26,7 +26,7 @@ type HookContext = { path?: string; request?: Request; context?: { session?: unk
  * tracked per call: by its request, or for a server call by its per-call auth context.
  *
  * The release in hooks.after is the path for an APIError thrown after `begin` and before the database after hook. In
- * Better Auth 1.7.30 with Adiutor's configuration none can be thrown there:
+ * Better Auth 1.7.31 with Adiutor's configuration none can be thrown there:
  * - password change (`api/routes/update-user.mjs:173-180`): after `updateAccount` only `createSession` follows in the
  *   transaction, and its APIError (`:178`) needs a `session.create.before` hook that returns false
  *   (`db/with-hooks.mjs:18`); Adiutor's never does;
