@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- **`scripts/try-pr.sh restore` leaves other Git worktrees alone.** It removes only its own worktree. Before, it also removed the registration of every worktree whose folder it could not see, such as one that Git on Windows created while the script runs in WSL.
+
 ## [0.5.2] - 2026-12-16
 
 ### Changed
