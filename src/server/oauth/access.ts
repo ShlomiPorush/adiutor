@@ -78,9 +78,7 @@ export type PendingRequest = {
 }
 
 export type Decision =
-  | { kind: "gone" }
-  | { kind: "denied" }
-  | { kind: "approved"; grantId: string; connectionId: string }
+  { kind: "gone" } | { kind: "denied" } | { kind: "approved"; grantId: string; connectionId: string }
 
 /** The areas offered for a request: what it asked for that its resource offers, or read and write when it asked none. */
 export function offeredAreas(resource: AgentResource, scope: unknown): AgentArea[] {

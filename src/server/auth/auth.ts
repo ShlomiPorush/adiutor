@@ -352,7 +352,7 @@ export function createAuth(options: AuthOptions) {
    */
   const auditAfterTheFact = createAuthMiddleware(async (c) => {
     // An identity change the endpoint refused with an APIError after it began (its database after hook never ran). In
-    // Better Auth 1.7.19 with Adiutor's configuration no such APIError can be thrown (auth/identity.ts cites where).
+    // Better Auth 1.7.30 with Adiutor's configuration no such APIError can be thrown (auth/identity.ts cites where).
     if (IDENTITY_CHANGE_PATHS.has(c.path)) await finishIdentityChanges(c)
     if (c.path !== "/sign-out" && c.path !== "/revoke-session") return
     const returned = (c.context as { returned?: unknown }).returned
