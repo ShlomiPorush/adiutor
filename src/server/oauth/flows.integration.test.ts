@@ -1,13 +1,17 @@
-import { eq, isNull } from "drizzle-orm"
+import { and, eq, isNull, sql } from "drizzle-orm"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import he from "../../shared/locales/he.json"
 import { agentConnections, agentConsent, agentState, audit, oauthStore } from "../db/schema.ts"
 import { createTestDatabase, type TestDatabase } from "../testing/db.ts"
 import {
+  type Answer,
   agentCall,
+  answerConsent,
   browserCall,
+  confirmCode,
   connectBrowser,
   connectWithCode,
+  deviceRequest,
   httpBrowser,
   type OAuthHarness,
   oauthHarness,
@@ -253,6 +257,12 @@ describe("authorize", () => {
     expect(device.body.error).toBe("invalid_target")
   })
 
+  it("still takes a nonce with openid, refuses it without, and refuses invalid characters beside openid", async () => {
+    expect(uidOf((await authorize({ scope: "read openid", nonce: "n-1" })).location)).not.toBe("")
+    expect((await authorize({ scope: "read", nonce: "n-1" })).location).toMatch(/error=invalid_request/)
+    expect((await authorize({ scope: 're"ad openid' })).location).toMatch(/error=invalid_scope/)
+  })
+
   it("asks the owner again for a second request in the same browser, even with no scope", async () => {
     await connectBrowser(h)
     const reg = await register(h.issuer, { redirect_uris: ["https://app.example.com/cb"] })
@@ -426,7 +436,6 @@ describe("a script with a code", () => {
   it("tells the script when the owner denies it, and leaves no connection", async () => {
     const before = (await live()).length
     const device = await agentCall(h.issuer, "/oauth/device", { form: { client_id: CLI_CLIENT_ID, scope: "read" } })
-    const { confirmCode, answerConsent } = await import("../testing/oauth.ts")
     const uid = await confirmCode(h.owner, device.body.user_code)
     const { decision } = await answerConsent(h.owner, uid, { approve: false })
     expect(decision.body.outcome).toBe("denied")
@@ -449,6 +458,113 @@ describe("a script with a code", () => {
     const a = await h.access.checkToken(one.tokens.body.access_token, "rest")
     const b = await h.access.checkToken(two.tokens.body.access_token, "rest")
     expect(a.ok && b.ok && a.connection.id !== b.connection.id).toBe(true)
+  })
+})
+
+describe("a request for openid", () => {
+  const flows = [
+    { flow: "browser", connect: connectBrowser },
+    { flow: "device", connect: connectWithCode },
+  ]
+  const tokenAnswer = ({ status, body }: Answer) => ({
+    status,
+    fields: Object.keys(body).sort(),
+    type: body.token_type,
+    expiresIn: body.expires_in,
+    scope: body.scope,
+  })
+
+  for (const { flow, connect } of flows)
+    for (const areas of [undefined, ["read"]])
+      it(`gives what the same request without it gives (${flow}, ${areas ? "narrowed by the owner" : "all areas"})`, async () => {
+        const outcome = async (scope: string) => {
+          const c = await connect(h, { scope, areas })
+          const clientId = "clientId" in c ? c.clientId : CLI_CLIENT_ID
+          const next = await refresh(h.issuer, clientId, c.tokens.body.refresh_token)
+          return {
+            shown: c.consent.details.body.areas,
+            tokens: tokenAnswer(c.tokens),
+            refreshed: tokenAnswer(next),
+          }
+        }
+        const without = await outcome("read write sync")
+        const shown = flow === "browser" ? ["read", "write"] : ["read", "write", "sync"]
+        const token = {
+          status: 200,
+          fields: ["access_token", "expires_in", "refresh_token", "scope", "token_type"],
+          type: "Bearer",
+          expiresIn: 900,
+          scope: (areas ?? shown).join(" "),
+        }
+        expect(without).toEqual({ shown, tokens: token, refreshed: token })
+        expect(await outcome("read write sync openid")).toEqual(without)
+        expect(await outcome("openid read write sync")).toEqual(without)
+      })
+
+  for (const { flow, connect } of flows)
+    it(`shows and grants only the known areas beside an unknown scope (${flow})`, async () => {
+      const c = await connect(h, { scope: "read admin openid" })
+      expect(c.consent.details.body.areas).toEqual(["read"])
+      expect(c.tokens.body.scope).toBe("read")
+    })
+
+  for (const scope of ["openid", "admin", "admin openid"]) {
+    it(`offers read and write for "${scope}" alone, then refuses the agent and leaves the connection unused (browser)`, async () => {
+      const c = await connectBrowser(h, { scope })
+      expect(c.consent.details.body.areas).toEqual(["read", "write"])
+      const back = new URL(c.back.location ?? "").searchParams
+      expect(back.get("error")).toBe("access_denied")
+      expect(back.has("code")).toBe(false)
+      const rows = await t.ctx.db.select().from(agentConnections).where(eq(agentConnections.clientId, c.clientId))
+      expect(rows).toMatchObject([{ endedAt: null, lastUsedAt: null }])
+    })
+
+    it(`offers read and write for "${scope}" alone, then refuses the agent and leaves the connection unused (device)`, async () => {
+      const before = (await live()).length
+      const c = await connectWithCode(h, { scope })
+      expect(c.consent.details.body.areas).toEqual(["read", "write"])
+      expect(c.tokens.status).toBe(400)
+      expect(c.tokens.body).toEqual({ error: "access_denied" })
+      expect((await live()).length).toBe(before + 1)
+    })
+  }
+})
+
+describe("a request that an earlier version stored with openid", () => {
+  const storeScope = (type: "Interaction" | "DeviceCode", id: string, scope: string) =>
+    t.ctx.db
+      .update(oauthStore)
+      .set({ payload: sql`jsonb_set(${oauthStore.payload}, '{params,scope}', to_jsonb(${scope}::text))` })
+      .where(and(eq(oauthStore.type, type), eq(oauthStore.id, id)))
+      .returning({ id: oauthStore.id })
+
+  it("is refused after its approval, and the next request connects (browser)", async () => {
+    const reg = await register(h.issuer)
+    const query = new URLSearchParams({
+      client_id: reg.body.client_id,
+      redirect_uri: reg.body.redirect_uris[0],
+      response_type: "code",
+      scope: "read",
+      code_challenge: pkce().challenge,
+      code_challenge_method: "S256",
+      resource: `${h.issuer}/mcp`,
+    })
+    const uid = uidOf((await browserCall(h.owner, `/oauth/authorize?${query}`)).location)
+    expect(await storeScope("Interaction", uid, "read openid")).toHaveLength(1)
+    const { decision } = await answerConsent(h.owner, uid, { approve: true })
+    const back = await browserCall(h.owner, decision.body.redirectTo)
+    expect(new URL(back.location ?? "").searchParams.get("error")).toBe("access_denied")
+    expect((await connectBrowser(h, { scope: "read openid" })).tokens.status).toBe(200)
+  })
+
+  it("is refused after its approval, and the next request connects (device)", async () => {
+    const device = await deviceRequest(h.issuer, { scope: "read" })
+    expect(await storeScope("DeviceCode", device.body.device_code, "read openid")).toHaveLength(1)
+    const uid = await confirmCode(h.owner, device.body.user_code)
+    const { decision } = await answerConsent(h.owner, uid, { approve: true })
+    await browserCall(h.owner, decision.body.redirectTo)
+    expect((await pollDevice(h.issuer, device.body.device_code)).body).toEqual({ error: "access_denied" })
+    expect((await connectWithCode(h, { scope: "read openid" })).tokens.status).toBe(200)
   })
 })
 
@@ -527,7 +643,6 @@ describe("the audit", () => {
 describe("the owner's second browser", () => {
   it("cannot see or answer a request another browser opened", async () => {
     const device = await agentCall(h.issuer, "/oauth/device", { form: { client_id: CLI_CLIENT_ID, scope: "read" } })
-    const { confirmCode } = await import("../testing/oauth.ts")
     const uid = await confirmCode(h.owner, device.body.user_code)
     const first = await browserCall(h.owner, `/connect/approve/${uid}/details`)
     expect(first.status).toBe(200)

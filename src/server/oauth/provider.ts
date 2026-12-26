@@ -12,7 +12,7 @@ import { cleanLabel } from "./label.ts"
 import type { CodeProblem, ProviderPages } from "./pages.ts"
 
 /*
- * The authorization server through which agents connect (oidc-provider 9.14.0, used through its documented options and
+ * The authorization server through which agents connect (oidc-provider 9.16.2, used through its documented options and
  * hooks; the exceptions are listed in docs/project-foundation.md, Security design, D1-X). MCP clients connect by the
  * authorization code flow with PKCE after registering themselves; the agent skill and the sync connect with the device
  * flow as the built-in client. The owner approves every connection on Adiutor's own page; each approval is a grant of its
@@ -159,6 +159,16 @@ function deviceLabel(ctx: KoaContextWithOIDC): unknown {
   return ctx.oidc.deviceCode?.params?.client_label
 }
 
+function ignoreOpenidScope(ctx: KoaContextWithOIDC) {
+  const { params } = ctx.oidc
+  if (typeof params?.scope !== "string") return
+  params.scope =
+    params.scope
+      .split(" ")
+      .filter((scope) => scope !== "openid")
+      .join(" ") || undefined
+}
+
 export type AgentProviderOptions = {
   issuer: string
   adapter: AdapterConstructor
@@ -228,9 +238,8 @@ export function createAgentProvider(options: AgentProviderOptions): Provider {
       origin !== "null" && client.redirectUris?.some((uri) => URL.parse(uri)?.origin === origin) === true,
     cookies: { keys: options.cookieKeys },
     routes: PROVIDER_ROUTES,
-    // openid cannot be removed from the library's scopes; it is rejected on every grant and never granted (D1i).
     scopes: ["openid"],
-    extraParams: ["client_label"],
+    extraParams: { client_label: ignoreOpenidScope },
     features: {
       devInteractions: { enabled: false },
       // /mcp and /api/v1 do not check sender-constrained tokens, so none are issued (DPoP is on by default).
