@@ -186,7 +186,7 @@ importers:
         version: 5.3.2
       '@hono/node-server':
         specifier: 2.1.13
-        version: 2.1.13(hono@4.13.26)
+        version: 2.1.13(hono@5.0.3)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.3
         version: 1.32.3(zod@4.6.7)
@@ -206,8 +206,8 @@ importers:
         specifier: 0.45.4
         version: 0.45.4(kysely@0.29.7)(postgres@4.3.0)
       hono:
-        specifier: 4.13.26
-        version: 4.13.26
+        specifier: 5.0.3
+        version: 5.0.3
       lucide-react:
         specifier: 1.94.0
         version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
@@ -1853,6 +1853,10 @@ packages:
     resolution: {integrity: sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ==}
     engines: {node: '>=16.9.0'}
 
+  hono@5.0.3:
+    resolution: {integrity: sha512-2xMH6gh8+aX9cAOtx+IflNZIwEHP5tvs7ENACWW07kyAIAdSqKl3XkfcTvZLfIgmAuPvhOSVcCW6toMOMpHANw==}
+    engines: {node: '>=22.12.0'}
+
   html-url-attributes@3.0.1:
     resolution: {integrity: sha512-ol6UPyBWqsrO6EJySPz2O7ZSr856WDrEzM5zMqp+FJJLGMW35cLYmmZnl0vztAZxRUoNZJFTCohfjuIJ8I4QBQ==}
 
@@ -3032,6 +3036,10 @@ snapshots:
     dependencies:
       hono: 4.13.26
 
+  '@hono/node-server@2.1.13(hono@5.0.3)':
+    dependencies:
+      hono: 5.0.3
+
   '@jridgewell/resolve-uri@3.1.2': {}
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
@@ -4011,6 +4019,8 @@ snapshots:
       '@types/hast': 3.0.5
 
   hono@4.13.26: {}
+
+  hono@5.0.3: {}
 
   html-url-attributes@3.0.1: {}
 
