@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-27
+
 ### Changed
 
 - **The library that connects agents is updated (`oidc-provider` 9.16.2).** Connected agents stay connected, also after a return to 0.5.2. An agent that asks for the scope `openid` next to its areas connects as before, with the areas you approve and nothing more. If such an agent asked for access just before the update and you approve it after the update, it is refused: start the connection again, and disconnect the unused entry in Settings, Agent access.
